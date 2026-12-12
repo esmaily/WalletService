@@ -1,6 +1,5 @@
 package ir.rahgozin.wallet.application.wallet;
 
-import ir.rahgozin.wallet.application.common.NotificationService;
 import ir.rahgozin.wallet.application.customer.Customer;
 import ir.rahgozin.wallet.application.customer.CustomerRepository;
 import ir.rahgozin.wallet.application.wallet.Account.AccountType;
@@ -14,11 +13,9 @@ import ir.rahgozin.wallet.application.wallet.dto.TransactionDTO;
 import ir.rahgozin.wallet.application.wallet.query.AccountBalanceQuery;
 import ir.rahgozin.wallet.application.wallet.query.TransactionQuery;
 import lombok.AllArgsConstructor;
-import lombok.extern.log4j.Log4j2;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.util.Locale;
@@ -28,12 +25,11 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-@Log4j2
 @Service
 @AllArgsConstructor
 public class WalletService {
     private AccountRepository accountRepository;
-    private NotificationService notificationService;
+    private ApplicationEventPublisher eventPublisher;
     private CustomerRepository customerRepository;
     private TransactionRepository transactionRepository;
 
@@ -67,7 +63,8 @@ public class WalletService {
         }
         Transaction transaction = new Transaction(command.getRequestId(), account, "credit", command.getAmount());
         transactionRepository.save(transaction);
-        notifyAfterCommit(account.getOwner().getMobile(), "deposit request of " + command.getAmount() + " has been successfully processed.");
+        eventPublisher.publishEvent(new WalletOperationCompleted(account.getOwner().getMobile(),
+                "deposit request of " + command.getAmount() + " has been successfully processed."));
         return new CreditAccountDTO(account.getNumber(), transaction.getAmount());
     }
 
@@ -88,7 +85,8 @@ public class WalletService {
         }
         Transaction transaction = new Transaction(command.getRequestId(), account, "debit", command.getAmount());
         transactionRepository.save(transaction);
-        notifyAfterCommit(account.getOwner().getMobile(), "withdrawal request of " + command.getAmount() + " has been successfully processed.");
+        eventPublisher.publishEvent(new WalletOperationCompleted(account.getOwner().getMobile(),
+                "withdrawal request of " + command.getAmount() + " has been successfully processed."));
         return new DebitAccountDTO(account.getNumber(), transaction.getAmount());
     }
 
@@ -152,21 +150,4 @@ public class WalletService {
         return new WalletOperationException(WalletOperationException.Kind.INVALID_REQUEST, message);
     }
 
-    private void notifyAfterCommit(String mobile, String message) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            notificationService.send(mobile, message);
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                try {
-                    notificationService.send(mobile, message);
-                } catch (RuntimeException exception) {
-                    // The financial transaction has already committed; never report it as failed.
-                    log.error("Unable to schedule wallet notification after commit", exception);
-                }
-            }
-        });
-    }
 }
