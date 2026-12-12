@@ -8,4 +8,7 @@ import lombok.Data;
 public class TransactionDTO {
     private Long account;
     private Double amount;
+    private Long id;
+    private String requestId;
+    private String direction;
 }

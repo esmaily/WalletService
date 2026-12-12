@@ -1,6 +1,10 @@
 package ir.rahgozin.wallet.infrastructure.api;
 
 import ir.rahgozin.wallet.application.wallet.WalletService;
+import ir.rahgozin.wallet.application.wallet.AccountNotFoundException;
+import ir.rahgozin.wallet.application.wallet.WalletOperationException;
+import org.springframework.dao.DataIntegrityViolationException;
+import java.sql.SQLException;
 import ir.rahgozin.wallet.application.wallet.command.CreateAccountCommand;
 import ir.rahgozin.wallet.application.wallet.command.CreditAccountCommand;
 import ir.rahgozin.wallet.application.wallet.command.DebitAccountCommand;
@@ -31,6 +35,28 @@ public class WalletController {
     @Autowired
     private ConversionService conversionService;
 
+    @ExceptionHandler(AccountNotFoundException.class)
+    public ResponseEntity<Map<String, String>> handleAccountNotFound(AccountNotFoundException exception) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", exception.getMessage()));
+    }
+
+    @ExceptionHandler(WalletOperationException.class)
+    public ResponseEntity<Map<String, String>> handleWalletOperation(WalletOperationException exception) {
+        HttpStatus status = exception.getKind() == WalletOperationException.Kind.INVALID_REQUEST
+                ? HttpStatus.BAD_REQUEST : HttpStatus.CONFLICT;
+        return ResponseEntity.status(status).body(Map.of("error", exception.getMessage()));
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<Map<String, String>> handleDataIntegrity(DataIntegrityViolationException exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql && "23505".equals(sql.getSQLState())) {
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", "Unique value already exists"));
+            }
+        }
+        throw exception;
+    }
+
 
     @PostMapping(path = "/create")
     public ResponseEntity<?> createAccount(@RequestBody CreateAccountRequest request) {
@@ -56,6 +82,12 @@ public class WalletController {
 
     @PostMapping(path = "/balance")
     public ResponseEntity<?> accountBalance(@RequestParam("customerId") String customerId) {
+        Long parsedCustomerId;
+        try {
+            parsedCustomerId = Long.valueOf(customerId);
+        } catch (NumberFormatException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", "customerId must be a numeric customer ID, not an account UUID"));
+        }
 
         if (requestCounter.containsKey(customerId)) {
             Integer counter = requestCounter.get(customerId);
@@ -67,19 +99,27 @@ public class WalletController {
             requestCounter.put(customerId, 1);
         }
 
-        if (customerId.isBlank()) {
-            throw new RuntimeException("customerId must not be null or empty");
-        }
-
         AccountBalanceQuery query = new AccountBalanceQuery();
-        query.setCustomerId(Long.valueOf(customerId));
+        query.setCustomerId(parsedCustomerId);
         return ResponseEntity.ok(walletService.accountBalance(query));
     }
 
     @PostMapping(path = "/transactions")
-    public ResponseEntity<?> transactionList(@RequestParam("customerId") String customerId) {
+    public ResponseEntity<?> transactionList(@RequestParam("customerId") String customerId,
+                                             @RequestParam(required = false) String direction,
+                                             @RequestParam(required = false) Double fromAmount,
+                                             @RequestParam(required = false) Double toAmount) {
+        Long parsedCustomerId;
+        try {
+            parsedCustomerId = Long.valueOf(customerId);
+        } catch (NumberFormatException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", "customerId must be a numeric customer ID, not an account UUID"));
+        }
         TransactionQuery query = new TransactionQuery();
-        query.setCustomerId(Long.valueOf(customerId));
+        query.setCustomerId(parsedCustomerId);
+        query.setDirection(direction);
+        query.setFromAmount(fromAmount);
+        query.setToAmount(toAmount);
         return ResponseEntity.ok(walletService.listTransactions(query));
     }
 }
