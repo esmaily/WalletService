@@ -9,6 +9,7 @@ public class CreaditAccountRequestConverter implements Converter<CreditAccountRe
     @Override
     public CreditAccountCommand convert(CreditAccountRequest source) {
         CreditAccountCommand creditAccountCommand = new CreditAccountCommand();
+        creditAccountCommand.setRequestId(source.getRequestId());
         creditAccountCommand.setAccountNumber(source.getAccountNumber());
         creditAccountCommand.setAmount(source.getAmount());
         return creditAccountCommand;
