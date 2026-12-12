@@ -27,12 +27,31 @@ spring:
     data:
       redis:
           host: localhost
-          port: 6379
+          port: 6389
     kafka:
+        bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9090}
         consumer:
-            enable-auto-commit: true
-            auto-offset-reset: latest
-            group-id: wallet_consumer_group_id
+            enable-auto-commit: false
+            auto-offset-reset: earliest
+            group-id: ${KAFKA_CONSUMER_GROUP_ID:wallet-kyc-v1}
+            key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+            value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        producer:
+            key-serializer: org.apache.kafka.common.serialization.StringSerializer
+            value-serializer: org.apache.kafka.common.serialization.StringSerializer
+            acks: all
+            properties:
+                enable.idempotence: true
+        listener:
+            ack-mode: record
+        admin:
+            operation-timeout: 5s
+
+app:
+    kafka:
+        kyc-topic: ${KAFKA_KYC_TOPIC:customer_verification_topic}
+        kyc-partitions: ${KAFKA_KYC_PARTITIONS:1}
+        kyc-replicas: ${KAFKA_KYC_REPLICAS:1}
 
 server:
     shutdown: immediate
