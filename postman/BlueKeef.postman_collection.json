@@ -1,0 +1,455 @@
+{
+  "info": {
+    "_postman_id": "d83c7f54-d2ec-4e16-9a98-9383e82e723c",
+    "name": "BlueKeef Wallet - source-derived API tests",
+    "description": "پنج API کیف پول؛ requestId در واریز و برداشت اجباری و بین تراکنش‌ها یکتا است. برای retry همان requestId را نگه دارید.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "noauth"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080/wallet",
+      "type": "string",
+      "description": "HTTP origin plus servlet context; no trailing slash."
+    },
+    {
+      "key": "nationalCode",
+      "value": "0012345678",
+      "type": "string",
+      "description": "Synthetic local test data."
+    },
+    {
+      "key": "firstName",
+      "value": "Test",
+      "type": "string",
+      "description": "Synthetic local test data."
+    },
+    {
+      "key": "lastName",
+      "value": "Wallet",
+      "type": "string",
+      "description": "Synthetic local test data."
+    },
+    {
+      "key": "mobile",
+      "value": "09120000000",
+      "type": "string",
+      "description": "Synthetic local test data."
+    },
+    {
+      "key": "accountType",
+      "value": "CHECKING",
+      "type": "string",
+      "description": "Actual enum: CHECKING or SAVING, not SAVINGS."
+    },
+    {
+      "key": "accountNumber",
+      "value": "",
+      "type": "string",
+      "description": "Account UUID; captured only after a successful create response."
+    },
+    {
+      "key": "accountId",
+      "value": "",
+      "type": "string",
+      "description": "Actual numeric database account ID. Debit misleadingly calls this accountNumber."
+    },
+    {
+      "key": "customerId",
+      "value": "",
+      "type": "string",
+      "description": "Actual numeric customer ID. No current HTTP API returns it."
+    },
+    {
+      "key": "creditAmount",
+      "value": "100",
+      "type": "string",
+      "description": "JSON numeric amount."
+    },
+    {
+      "key": "debitAmount",
+      "value": "25",
+      "type": "string",
+      "description": "JSON numeric amount."
+    }
+  ],
+  "item": [
+    {
+      "name": "Wallet APIs (5 POST endpoints)",
+      "description": "پس از import محیط local را انتخاب کنید. اجرای کامل در نسخه فعلی به دلیل نقص create و debit ممکن نیست.",
+      "item": [
+        {
+          "name": "01 - Create account",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/wallet/create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "wallet",
+                "create"
+              ]
+            },
+            "description": "ساخت حساب. enum واقعی CHECKING یا SAVING است. پاسخ مورد انتظار متن UUID است، نه JSON object. پیش از اجرا UUID قبلی پاک می‌شود؛ تنها UUID پاسخ موفق ذخیره خواهد شد. خطای ذخیره‌نشدن Customer پس از بررسی اصلاح شد. customerId یا accountId از این پاسخ به دست نمی‌آید.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nationalCode\": \"{{nationalCode}}\",\n  \"firstName\": \"{{firstName}}\",\n  \"lastName\": \"{{lastName}}\",\n  \"mobile\": \"{{mobile}}\",\n  \"type\": \"{{accountType}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set(\"accountNumber\", \"\");",
+                  "pm.collectionVariables.set(\"accountNumber\", \"\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 (a server defect must fail this test)\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "  let accountNumber = pm.response.text().trim();",
+                  "  try { const parsed = JSON.parse(accountNumber); if (typeof parsed === \"string\") accountNumber = parsed; } catch (_) {}",
+                  "  const valid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(accountNumber);",
+                  "  pm.test(\"Response is an account UUID\", function () { pm.expect(valid).to.eql(true); });",
+                  "  if (valid) { pm.environment.set(\"accountNumber\", accountNumber); pm.collectionVariables.set(\"accountNumber\", accountNumber); }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 - Account balances",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/wallet/balance?customerId={{customerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "wallet",
+                "balance"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{customerId}}"
+                }
+              ]
+            },
+            "description": "customerId پارامتر query است. پاسخ number شناسهٔ عددی دیتابیس حساب است، نه UUID. در صورت دادهٔ کنترل‌شده، شناسهٔ موردنظر را دستی به accountId منتقل کنید. از درخواست هفتم به بعد 429؛ reset روزانه وجود ندارد. پاسخ [] برای شناسهٔ بدون حساب اثبات وجود مشتری نیست."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = String(pm.variables.get(\"customerId\") || \"\").trim();",
+                  "if (!value || value.includes(\"{{\")) throw new Error(\"Set customerId to the actual test-data identifier; see postman/README.md\");",
+                  "if (!/^[1-9][0-9]*$/.test(value)) throw new Error(\"customerId must be a positive numeric database ID, not an account UUID\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 (a server defect must fail this test)\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test(\"Balance response contains an array of numeric account IDs and amounts\", function () {",
+                  "    const rows = pm.response.json(); pm.expect(rows).to.be.an(\"array\");",
+                  "    rows.forEach(function (row) { pm.expect(row.number).to.be.a(\"number\"); pm.expect(row.amount).to.be.a(\"number\"); });",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 - Credit account",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/wallet/credit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "wallet",
+                "credit"
+              ]
+            },
+            "description": "برای retry دقیق، {{$guid}} را با requestId ثابت جایگزین کنید. accountNumber شماره UUID حساب و amount مثبت با حداکثر دو رقم اعشار است.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestId\": \"{{$guid}}\",\n  \"accountNumber\": \"{{accountNumber}}\",\n  \"amount\": {{creditAmount}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = String(pm.variables.get(\"accountNumber\") || \"\").trim();",
+                  "if (!value || value.includes(\"{{\")) throw new Error(\"Set accountNumber to the actual test-data identifier; see postman/README.md\");",
+                  "const amountText = String(pm.variables.get(\"creditAmount\") ?? \"\").trim();",
+                  "if (!/^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/.test(amountText) || !Number.isFinite(Number(amountText))) throw new Error(\"creditAmount must be a finite JSON number\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 (a server defect must fail this test)\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test(\"Credit response identifies the account and amount\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.accountNumber).to.eql(String(pm.variables.get(\"accountNumber\")));",
+                  "    pm.expect(body.amount).to.eql(Number(pm.variables.get(\"creditAmount\")));",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 - Debit account",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/wallet/debit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "wallet",
+                "debit"
+              ]
+            },
+            "description": "accountNumber شناسه عددی داخلی حساب است. requestId اجباری است؛ برای retry آن را ثابت نگه دارید. برداشت بیش از موجودی 409 می‌دهد.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestId\": \"{{$guid}}\",\n  \"accountNumber\": {{accountId}},\n  \"amount\": {{debitAmount}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = String(pm.variables.get(\"accountId\") || \"\").trim();",
+                  "if (!value || value.includes(\"{{\")) throw new Error(\"Set accountId to the actual test-data identifier; see postman/README.md\");",
+                  "if (!/^[1-9][0-9]*$/.test(value)) throw new Error(\"accountId must be a positive numeric database ID, not an account UUID\");",
+                  "const amountText = String(pm.variables.get(\"debitAmount\") ?? \"\").trim();",
+                  "if (!/^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/.test(amountText) || !Number.isFinite(Number(amountText))) throw new Error(\"debitAmount must be a finite JSON number\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 (a server defect must fail this test)\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test(\"Debit response contains a UUID and the requested amount\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.account).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);",
+                  "    pm.expect(body.amount).to.eql(Number(pm.variables.get(\"debitAmount\")));",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 - List transactions",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/wallet/transactions?customerId={{customerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "wallet",
+                "transactions"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{customerId}}"
+                }
+              ]
+            },
+            "description": "customerId پارامتر query عددی است. متد سرویس TODO است و فعلاً همیشه [] بازمی‌گرداند. تست شکل پاسخ و HTTP 200 را بررسی می‌کند؛ سبز شدن این درخواست اثبات وجود/درستی فهرست تراکنش‌ها نیست."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = String(pm.variables.get(\"customerId\") || \"\").trim();",
+                  "if (!value || value.includes(\"{{\")) throw new Error(\"Set customerId to the actual test-data identifier; see postman/README.md\");",
+                  "if (!/^[1-9][0-9]*$/.test(value)) throw new Error(\"customerId must be a positive numeric database ID, not an account UUID\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 (a server defect must fail this test)\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test(\"Transaction response is an array\", function () {",
+                  "    const rows = pm.response.json(); pm.expect(rows).to.be.an(\"array\");",
+                  "    rows.forEach(function (row) { pm.expect(row.account).to.be.a(\"number\"); pm.expect(row.amount).to.be.a(\"number\"); });",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "API documentation (springdoc)",
+      "item": [
+        {
+          "name": "OpenAPI JSON",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v3/api-docs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v3",
+                "api-docs"
+              ]
+            },
+            "description": "مستندات خودکار springdoc، زیر context path برنامه. مسیرهای داخل OpenAPI نسبت به server/context هستند و ممکن است فقط یک /wallet را نشان دهند."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 (a server defect must fail this test)\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test(\"OpenAPI documents all five controller routes\", function () {",
+                  "    const body = pm.response.json(); pm.expect(body.openapi).to.be.a(\"string\");",
+                  "    [\"create\", \"credit\", \"debit\", \"balance\", \"transactions\"].forEach(function (name) { pm.expect(body.paths[\"/wallet/\" + name]).to.have.property(\"post\"); });",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Swagger UI",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/swagger-ui/index.html",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "swagger-ui",
+                "index.html"
+              ]
+            },
+            "description": "صفحهٔ HTML مستندات تعاملی؛ API تجاری نیست."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 (a server defect must fail this test)\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test(\"Swagger UI returns HTML\", function () { pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"text/html\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
