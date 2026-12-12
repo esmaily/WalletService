@@ -17,6 +17,8 @@ import lombok.AllArgsConstructor;
 import lombok.extern.log4j.Log4j2;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.util.Locale;
@@ -65,7 +67,7 @@ public class WalletService {
         }
         Transaction transaction = new Transaction(command.getRequestId(), account, "credit", command.getAmount());
         transactionRepository.save(transaction);
-        notificationService.send(account.getOwner().getMobile(), "deposit request of " + command.getAmount() + " has been successfully processed.");
+        notifyAfterCommit(account.getOwner().getMobile(), "deposit request of " + command.getAmount() + " has been successfully processed.");
         return new CreditAccountDTO(account.getNumber(), transaction.getAmount());
     }
 
@@ -86,7 +88,7 @@ public class WalletService {
         }
         Transaction transaction = new Transaction(command.getRequestId(), account, "debit", command.getAmount());
         transactionRepository.save(transaction);
-        notificationService.send(account.getOwner().getMobile(), "withdrawal request of " + command.getAmount() + " has been successfully processed.");
+        notifyAfterCommit(account.getOwner().getMobile(), "withdrawal request of " + command.getAmount() + " has been successfully processed.");
         return new DebitAccountDTO(account.getNumber(), transaction.getAmount());
     }
 
@@ -148,5 +150,23 @@ public class WalletService {
 
     private WalletOperationException invalid(String message) {
         return new WalletOperationException(WalletOperationException.Kind.INVALID_REQUEST, message);
+    }
+
+    private void notifyAfterCommit(String mobile, String message) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            notificationService.send(mobile, message);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    notificationService.send(mobile, message);
+                } catch (RuntimeException exception) {
+                    // The financial transaction has already committed; never report it as failed.
+                    log.error("Unable to schedule wallet notification after commit", exception);
+                }
+            }
+        });
     }
 }
