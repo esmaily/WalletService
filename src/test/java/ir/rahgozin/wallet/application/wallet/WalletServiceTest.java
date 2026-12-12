@@ -3,10 +3,9 @@ package ir.rahgozin.wallet.application.wallet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -19,6 +18,7 @@ import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import ir.rahgozin.wallet.application.common.NotificationService;
 import ir.rahgozin.wallet.application.customer.Customer;
+import ir.rahgozin.wallet.application.customer.CustomerRepository;
 import ir.rahgozin.wallet.application.wallet.dto.AccountBalanceDTO;
 import ir.rahgozin.wallet.application.wallet.dto.TransactionDTO;
 import ir.rahgozin.wallet.application.wallet.query.AccountBalanceQuery;
@@ -35,6 +35,12 @@ public class WalletServiceTest {
 
     @MockBean
     AccountRepository accountRepository;
+
+    @MockBean
+    CustomerRepository customerRepository;
+
+    @MockBean
+    TransactionRepository transactionRepository;
 
     @MockBean
     NotificationService notificationService;
@@ -55,18 +61,18 @@ public class WalletServiceTest {
         var debitTransactions =  IntStream.rangeClosed(1, 10)
                 .mapToObj(operand ->
                         new Transaction(RandomStringUtils.randomNumeric(5), account, "deposit",  10000.0 ))
-                .collect(Collectors.toSet());
+                .collect(Collectors.toList());
 
         var withdrawalTransactions = IntStream.rangeClosed(1, 5).mapToObj(value ->
                 new Transaction(RandomStringUtils.randomNumeric(5), account, "withdrawal", 10000.0)
-        ).collect(Collectors.toSet());
+        ).collect(Collectors.toList());
 
-        Set<Transaction> totalTransactions = new HashSet<>();
+        List<Transaction> totalTransactions = new ArrayList<>();
         totalTransactions.addAll(debitTransactions);
         totalTransactions.addAll(withdrawalTransactions);
-        account.setTransactions(totalTransactions);
 
-        Mockito.doReturn(List.of(account)).when(accountRepository).findAll();
+        Mockito.doReturn(List.of(account)).when(accountRepository).findByOwnerId(customerId);
+        Mockito.doReturn(List.copyOf(totalTransactions)).when(transactionRepository).findByAccountIdOrderByIdAsc(1L);
 
 
         var accountBalanceQuery = new AccountBalanceQuery();
@@ -105,16 +111,14 @@ public class WalletServiceTest {
                         return new Transaction(RandomStringUtils.randomNumeric(5), account, "withdrawal",  5000.0 );
                     }
                 })
-                .collect(Collectors.toSet());
-        account.setTransactions(mainAccountTransactions);
+                .collect(Collectors.toList());
 
         var withdrawalTransactions = IntStream.rangeClosed(1, 5).mapToObj(value ->
                 new Transaction(RandomStringUtils.randomNumeric(5), anotherAccount, "withdrawal", 10000.0)
-        ).collect(Collectors.toSet());
-        anotherAccount.setTransactions(withdrawalTransactions);
+        ).collect(Collectors.toList());
 
 
-        Mockito.doReturn(List.of(account, anotherAccount)).when(accountRepository).findAll();
+        Mockito.doReturn(List.copyOf(mainAccountTransactions)).when(transactionRepository).findByAccountOwnerIdOrderByIdAsc(customerId);
 
         var transactionQuery = new TransactionQuery();
         transactionQuery.setDirection("deposit");
@@ -125,6 +129,6 @@ public class WalletServiceTest {
         var transactions = walletService.listTransactions(transactionQuery);
         var sum = transactions.stream().map(TransactionDTO::getAmount).reduce(0D, (first, second) ->  first + second);
         
-        assertEquals(75000, sum);
+        assertEquals(50000, sum);
     }
 }
